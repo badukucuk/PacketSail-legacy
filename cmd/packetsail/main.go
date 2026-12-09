@@ -11,7 +11,6 @@ import (
 
 	"github.com/badukucuk/PacketSail/internal/httpproxy"
 	"github.com/badukucuk/PacketSail/internal/instance"
-	"github.com/badukucuk/PacketSail/internal/macosproxy"
 	"github.com/badukucuk/PacketSail/internal/socks5"
 	"github.com/badukucuk/PacketSail/internal/tlsfrag"
 )
@@ -19,7 +18,10 @@ import (
 var version = "dev"
 
 func main() {
-	os.Exit(run())
+	closeOutput := prepareOutput()
+	exitCode := run()
+	closeOutput()
+	os.Exit(exitCode)
 }
 
 func run() (exitCode int) {
@@ -38,6 +40,9 @@ func run() (exitCode int) {
 	)
 
 	flag.Parse()
+	if defaultHTTPProxy && len(os.Args) == 1 {
+		*httpProxy = true
+	}
 
 	if args := flag.Args(); len(args) > 0 {
 		fmt.Fprintf(os.Stderr, "Error: unexpected argument(s): %q\n", args)
@@ -94,6 +99,10 @@ func run() (exitCode int) {
 		fmt.Fprintln(os.Stderr, "Error: --recover-proxy cannot be combined with proxy server options")
 		return 2
 	}
+	if *recoverProxy && !supportsSystemProxy {
+		fmt.Fprintln(os.Stderr, "Error: --recover-proxy is available on macOS only")
+		return 2
+	}
 
 	// Hold the application-wide lock before starting any proxy listener.
 	lock, err := instance.Acquire()
@@ -112,7 +121,7 @@ func run() (exitCode int) {
 
 	// Recover previous HTTPS proxy settings without starting a proxy server.
 	if *recoverProxy {
-		if err := macosproxy.Recover(); err != nil {
+		if err := recoverSystemProxy(); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: recover macOS HTTPS proxy settings: %v\n", err)
 			return 1
 		}
@@ -173,8 +182,8 @@ func run() (exitCode int) {
 			errors <- httpServer.Wait()
 		}()
 
-		if !*noAutoProxy {
-			session, err := macosproxy.Start()
+		if supportsSystemProxy && !*noAutoProxy {
+			restoreSystemProxy, err := configureSystemProxy()
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Error: automatically configure macOS HTTPS proxy: %v\n", err)
 				fmt.Fprintln(os.Stderr, "Check the macOS HTTPS proxy settings if connectivity is affected.")
@@ -186,7 +195,7 @@ func run() (exitCode int) {
 			// Go executes defers in reverse order. Restore system settings
 			// while the HTTP CONNECT listener is still available.
 			defer func() {
-				if err := session.Stop(); err != nil {
+				if err := restoreSystemProxy(); err != nil {
 					fmt.Fprintf(os.Stderr, "Error: restore macOS HTTPS proxy: %v\n", err)
 
 					exitCode = 1
@@ -195,6 +204,12 @@ func run() (exitCode int) {
 		}
 
 	}
+	closeTray, err := startTray(stop)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error: start notification area icon: %v\n", err)
+		return 1
+	}
+	defer closeTray()
 
 	select {
 	case <-ctx.Done():

@@ -4,7 +4,7 @@ PacketSail is an open-source DPI circumvention tool written in Go, designed to h
 
 The project aims to provide a lightweight, cross-platform solution for users affected by network-level restrictions.
 
-Discord connectivity on macOS is the first implemented and verified use case. Windows support is planned for the future.
+Discord connectivity on macOS is the first implemented and verified use case. Windows provides a notification area app for running the local proxies.
 
 ## Features
 
@@ -30,8 +30,9 @@ PacketSail remains experimental. Compatibility may vary depending on the network
 
 ## Requirements
 
-- macOS (Apple Silicon or Intel)
+- macOS (Apple Silicon or Intel) or Windows
 - Go 1.27.3 or later (only when building from source)
+- PowerShell 7.7 (for the Windows build commands below)
 
 ## Installation
 
@@ -92,6 +93,19 @@ go build -o bin/packetsail ./cmd/packetsail
 ```
 
 Development builds report `PacketSail dev` unless a version is supplied through build-time linker flags.
+
+### Building for Windows
+
+Run these commands from the repository directory in PowerShell 7.7:
+
+```powershell
+.\build-windows.ps1
+.\bin\packetsail.exe
+```
+
+You can also open `bin\packetsail.exe` from File Explorer. PacketSail opens without a terminal or a main window. Click **PacketSail** in the notification area to open the menu, then click **Exit** to stop the app. Windows may place the icon under the taskbar's hidden-icons arrow.
+
+Launching with no arguments starts the HTTP CONNECT proxy on `127.0.0.1:9877`. Configure your client to use that address. Windows proxy settings are managed manually. To start SOCKS5 instead, run `.\bin\packetsail.exe --proxy`. When launched without redirected output, startup errors and diagnostics are recorded in `%LOCALAPPDATA%\PacketSail\packetsail.log`.
 
 ## Usage
 
